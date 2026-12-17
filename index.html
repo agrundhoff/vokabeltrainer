@@ -149,6 +149,10 @@ summary::marker{color:var(--red)}
 .lbar{height:8px;border-radius:4px;background:var(--fill)}
 .lbar div{height:100%;border-radius:4px;background:var(--blue)}
 .lp{font-variant-numeric:tabular-nums;color:var(--mute);min-width:44px;text-align:right}
+.tgl{display:block;padding:12px 0 2px;border-top:.5px solid var(--line);margin-top:12px;cursor:pointer}
+.tgl input{width:20px;height:20px;accent-color:var(--red);vertical-align:-4px;margin-right:8px}
+.tgl small{display:block;color:var(--mute);font-size:13px;margin:4px 0 0 30px}
+.resume{border:1.5px solid color-mix(in srgb,var(--red) 35%,transparent)}
 .link.inl{min-height:0;padding:0;font-size:inherit}
 .empty{color:var(--mute);font-size:15px;background:var(--card);border-radius:16px;padding:14px 16px;margin:8px 0}
 
@@ -162,6 +166,7 @@ summary::marker{color:var(--red)}
 {
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const SAVED=(()=>{try{const o=JSON.parse(localStorage.getItem('vokabeltrainer-quiz-v1'));return o&&o.quiz&&Date.now()-o.t<36*3600e3?o:null}catch(e){return null}})();
 const SB_URL='https://qopyeucpgcvuntzsrjxp.supabase.co',SB_KEY='sb_publishable_SWFIUi7IxMCoulhrpNN5bg_TdXyaLGr';
 let sb=null,me=null,role=null,subject=null;
 let D={name:'Leopold',settings:{count:20,threshold:80,threshold2:100,focusShare:40,lessons:{}},vocab:[]};
@@ -197,6 +202,36 @@ async function flush(){
   flushing=false;setSync();
 }
 function setSync(){const n=qGet().length,el=$('#sync');if(el)el.textContent=n?'Noch nicht alles hochgeladen (keine Verbindung). Wird automatisch nachgeholt.':''}
+/* ---------- diagnostics: events kept locally, uploaded when possible ---------- */
+const LK='vokabeltrainer-log-v1',QS='vokabeltrainer-quiz-v1';
+function lGet(){try{return JSON.parse(localStorage.getItem(LK))||[]}catch(e){return[]}}
+function lSet(a){try{localStorage.setItem(LK,JSON.stringify(a.slice(-80)))}catch(e){}}
+function log(ev,data){
+  try{const q=st.quiz,a=lGet();
+    a.push({ev,t:Date.now(),data:Object.assign({view:st.view,q:q?{r:q.round,i:q.i,n:q.items.length,ph:q.phase,p:!!q.practice}:null},data||{})});
+    lSet(a);flushLog();
+  }catch(e){}
+}
+let logBusy=false;
+async function flushLog(){
+  if(logBusy||!sb||!me)return;logBusy=true;
+  try{let a=lGet();
+    while(a.length){const b=a.slice(0,20);
+      const{error}=await sb.from('app_log').insert(b.map(x=>({ev:x.ev,created_at:new Date(x.t).toISOString(),data:x.data})));
+      if(error)break;lSet(lGet().slice(b.length));a=lGet()}
+  }catch(e){}
+  logBusy=false;
+}
+window.addEventListener('error',e=>log('error',{msg:String(e.message||''),src:String(e.filename||'').slice(-60),line:e.lineno,col:e.colno,stack:e.error?String(e.error.stack||'').slice(0,800):''}));
+window.addEventListener('unhandledrejection',e=>{const r=e.reason||{};log('rejection',{msg:String(r.message||r.code||r),stack:String(r.stack||'').slice(0,800)})});
+window.addEventListener('pagehide',()=>{log('pagehide');try{if(dict&&dict.active())dict.stop()}catch(e){}});
+function saveQuiz(){
+  try{if(st.quiz&&LIVE()&&!st.quiz.practice)localStorage.setItem(QS,JSON.stringify({t:Date.now(),view:st.view==='inter'?'inter':'quiz',quiz:st.quiz}));
+      else if(me)localStorage.removeItem(QS)}catch(e){}
+}
+function loadQuiz(){try{const o=JSON.parse(localStorage.getItem(QS));if(o&&o.quiz&&o.quiz.items&&Date.now()-o.t<36*3600e3)return o}catch(e){}return null}
+function clearQuiz(){try{localStorage.removeItem(QS)}catch(e){}}
+
 function dbStat(la){if(LIVE()&&H.words[la])push({k:'stat',la,data:H.words[la]})}
 function dbRun(r){if(LIVE())push({k:'run',data:runRow(r)})}
 function dbRunUpd(r){
@@ -288,7 +323,8 @@ function vStart(){
   const runs=h.runs.slice(-10).reverse();
   return header('Latein → Deutsch')+'<main class="band"><div class="wrap">'
   +'<div class="tablet"><div class="wax"><div class="la">Salve, '+esc(D.name||'Discipule')+'!</div><div class="meta">'+esc(lessonSummary(D))+'</div></div></div>'
-  +'<button class="btn big" data-act="start"'+(avail?'':' disabled')+'>Abfrage starten</button>'
+  +(st.resume?'<div class="tablet panel-pad resume"><div class="sch"><span>Abfrage unterbrochen</span></div><p class="note" style="margin:6px 0 12px">'+(st.resume.quiz.round===2?'Wiederholung':'Erstabfrage')+', Vokabel '+(Math.min(st.resume.quiz.i+1,st.resume.quiz.items.length))+' von '+st.resume.quiz.items.length+'. Du kannst genau dort weitermachen.</p><div class="row2" style="margin-top:0"><button class="btn" data-act="resume">Fortsetzen</button><button class="btn ghost" data-act="discard">Verwerfen</button></div></div>':'')
+  +'<button class="btn big'+(st.resume?' ghost':'')+'" data-act="start"'+(avail?'':' disabled')+'>'+(st.resume?'Neue Abfrage starten':'Abfrage starten')+'</button>'
   +'<p class="note">'+Math.min(S.count,avail)+' Vokabeln · Ziel '+S.threshold+' % bei der Erstabfrage, '+thr2Of(S)+' % nach der Wiederholung'+(avail&&avail<S.count?' · in den gewählten Lektionen gibt es nur '+avail+' Vokabeln':'')+'</p>'
   +(D.vocab.some(v=>v.s)?'<div class="sample">Das sind noch <b>Beispielvokabeln</b>. Im Elternbereich lassen sich die Vokabeln aus Campus 1 per Foto der Buchseite oder als Text eintragen.</div>':'')
   +'<h2>'+(role==='parent'?esc(D.name)+'s Abfragen':'Bisherige Abfragen')+'</h2>'
@@ -305,9 +341,9 @@ function vQuiz(){
   if(q.phase==='ask'){
     body='<form id="ans" autocomplete="off"><label class="lb" for="answer">Deutsche Bedeutung</label>'
     +'<div class="row"><input class="inp" id="answer" lang="de" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" placeholder="sagen oder tippen">'
-    +(dict?'<button type="button" class="mic" id="mic" data-act="mic" aria-label="Spracheingabe">'+MIC+'</button>':'')+'</div>'
+    +(micOn()?'<button type="button" class="mic" id="mic" data-act="mic" aria-label="Spracheingabe">'+MIC+'</button>':'')+'</div>'
     +'<div class="row2"><button class="btn" type="submit">Prüfen</button><button class="btn ghost" type="button" data-act="skip">Weiß ich nicht</button></div>'
-    +'<p class="hint" id="hint">'+(dict?'Mikrofon antippen und die Bedeutung sagen.':'Auf dem iPad: ins Feld tippen, dann auf der Tastatur das Mikrofon antippen und die Bedeutung sagen.')+'</p></form>';
+    +'<p class="hint" id="hint">'+(micOn()?'Mikrofon antippen und die Bedeutung sagen.':'Auf dem iPad: ins Feld tippen, dann auf der Tastatur das Mikrofon antippen und die Bedeutung sagen.')+'</p></form>';
   }else{
     body='<div class="fb '+(it.ok?'good':'nope')+'"><div class="verdict">'+(it.ok?'Richtig!':'Leider nicht richtig')+'</div>'
     +'<div class="said">Deine Antwort: <b>'+(it.a?esc(it.a):'–')+'</b></div>'
@@ -409,6 +445,7 @@ function vParent(){
   +rng('threshold2','Ziel nach der Wiederholung',50,100,5,thr2Of(S),' %')
   +rng('focusShare','Anteil aus Schwerpunkt-Lektionen',0,100,10,S.focusShare,' %')
   +rng('hardShare','Anteil schwieriger Vokabeln',0,60,10,hardShareOf(S),' %')
+  +'<label class="tgl"><input type="checkbox" data-b="mic"'+(S.mic!==false?' checked':'')+'> Mikrofon-Knopf in der App anzeigen<small>Ausschalten, falls die App beim Sprechen abstürzt. Das Mikrofon der iPad-Tastatur funktioniert immer.</small></label>'
   +'<p class="note">Nach jeder Abfrage werden die falschen Vokabeln einmal wiederholt. Das Ergebnis nach der Wiederholung zählt alle Vokabeln, die Leopold in einer der beiden Runden gewusst hat. Schwierige Vokabeln sind Wörter, die Leopold zuletzt öfter falsch hatte. Sie werden nur aus den eingeschalteten Lektionen gewählt. Hat er ein Wort dreimal hintereinander richtig, gilt es nicht mehr als schwierig.</p></section>'
   +'<section class="panel"><h2>Lektionen</h2><p class="note">Antippen wechselt: aus → normal → Schwerpunkt.</p><div class="chips">'
   +Array.from({length:maxL},(_,i)=>i+1).map(l=>{const s=stateOf(S,l);return'<button class="chip s-'+s+'" data-act="cyc" data-l="'+l+'"><b>'+l+'</b><small>'+(cnt[l]||0)+' Wörter</small><em>'+lab[s]+'</em></button>'}).join('')+'</div></section>'
@@ -433,6 +470,7 @@ function render(){
   app.innerHTML=({boot:vBoot,login:vLogin,start:vStart,quiz:vQuiz,inter:vInter,result:vResult,parent:vParent,stats:vStats})[st.view]();
   const a=$('#answer');if(a&&keep)a.value=keep;
   setSync();
+  if(st.view!=='boot'&&st.view!=='login')saveQuiz();
 }
 function setDirty(){st.dirty=true;const d=$('#dirty'),s=$('#save');if(d)d.textContent='Ungespeicherte Änderungen';if(s)s.disabled=false}
 
@@ -441,7 +479,8 @@ function startQuiz(items,practice){
   if(!items.length)return;
   const S=D.settings;
   st.quiz={items:items.map(v=>({v,a:'',ok:null})),i:0,phase:'ask',practice:!!practice,round:1,thr:S.threshold,thr2:thr2Of(S)};
-  st.view='quiz';render();focusAnswer();
+  st.view='quiz';st.resume=null;render();focusAnswer();
+  log('quiz_start',{n:items.length,practice:!!practice});
 }
 function focusAnswer(){const a=$('#answer');if(a)try{a.focus()}catch(e){}}
 function answer(text){
@@ -455,6 +494,7 @@ const snap=a=>a.map(x=>({v:x.v,a:x.a,ok:!!x.ok,ovr:false}));
 function showResult(r){st.res=r;st.quiz=null;st.view='result';render();window.scrollTo(0,0)}
 function finish(first,second,q){
   const r={t:Date.now(),thr:q.thr,thr2:q.thr2,items:snap(first),items2:snap(second)};
+  log('finish',{n:first.length,n2:second.length});
   if(LIVE()){H.runs.push(r);dbRun(r)}showResult(r);
 }
 function nextQ(){
@@ -465,7 +505,7 @@ function nextQ(){
     const wrong=q.items.filter(x=>!x.ok);
     if(!wrong.length)return finish(q.items,[],q);
     st.quiz={items:wrong.map(x=>({v:x.v,a:'',ok:null})),i:0,phase:'ask',round:2,first:q.items,thr:q.thr,thr2:q.thr2};
-    st.view='inter';render();window.scrollTo(0,0);return;
+    st.view='inter';render();window.scrollTo(0,0);log('round1_done',{wrong:wrong.length});return;
   }
   finish(q.first,q.items,q);
 }
@@ -523,8 +563,10 @@ app.addEventListener('click',e=>{
   if(act==='start')startQuiz(pick(),false);
   else if(act==='skip')answer('');
   else if(act==='next')nextQ();
-  else if(act==='abort'){if(dict&&dict.active())dict.stop().catch(()=>{});const q=st.quiz;if(q&&q.round===2){finish(q.first,q.items.filter(x=>x.ok!==null),q)}else{st.quiz=null;st.view='start';render()}}
-  else if(act==='round2'){st.view='quiz';render();focusAnswer()}
+  else if(act==='abort'){log('abort');if(dict&&dict.active())dict.stop().catch(()=>{});const q=st.quiz;if(q&&q.round===2){finish(q.first,q.items.filter(x=>x.ok!==null),q)}else{st.quiz=null;st.view='start';render()}}
+  else if(act==='round2'){st.view='quiz';render();focusAnswer();log('round2_start')}
+  else if(act==='resume'){const o=st.resume;st.resume=null;if(!o)return;st.quiz=o.quiz;st.view=o.view;render();window.scrollTo(0,0);if(st.view==='quiz')focusAnswer();log('resume',{age:Math.round((Date.now()-o.t)/1000)})}
+  else if(act==='discard'){log('discard');st.resume=null;clearQuiz();render()}
   else if(act==='home'){st.view='start';st.res=null;render();window.scrollTo(0,0)}
   else if(act==='practice'){const r=st.res;startQuiz(r.items.filter(x=>!r2ok(r,x)).map(x=>x.v),true)}
   else if(act==='ovr')override(+b.dataset.i,false);
@@ -532,9 +574,10 @@ app.addEventListener('click',e=>{
   else if(act==='hardpractice'){const h=hist(),byLa=laMap();startQuiz(Object.keys(h.words).filter(la=>byLa[la]&&diff(h.words[la])>=.3).sort((a,b)=>diff(h.words[b])-diff(h.words[a])).slice(0,25).map(la=>byLa[la]),true)}
   else if(act==='ovr2')override(+b.dataset.i,true);
   else if(act==='mic'){
-    if(!dict)return;
+    if(!micOn())return;
     if(dict.active()){dict.stop().catch(()=>{});return}
-    dict.start({language:'de'}).catch(err=>{const h=$('#hint');if(h)h.textContent=err&&err.code==='not_granted'?'Mikrofon nicht erlaubt – bitte tippen.':'Spracheingabe gerade nicht möglich – bitte tippen.'});
+    log('mic_start');
+    dict.start({language:'de'}).catch(err=>{log('mic_error',{code:err&&err.code,detail:err&&err.detail});const h=$('#hint');if(h)h.textContent=err&&err.code==='not_granted'?'Mikrofon nicht erlaubt – bitte tippen.':'Spracheingabe gerade nicht möglich – bitte das Mikrofon der Tastatur nutzen.'});
   }
   else if(act==='parent'){st.edit=JSON.parse(JSON.stringify(D));st.dirty=false;st.msg='';st.err='';st.view='parent';render();window.scrollTo(0,0)}
   else if(act==='cyc'){const l=b.dataset.l,L=st.edit.settings.lessons,s=L[l]||'off';L[l]=s==='off'?'on':s==='on'?'focus':'off';keepImp();setDirty();render()}
@@ -550,6 +593,8 @@ function keepImp(){const l=$('#impl'),t=$('#impt');if(l)st.imp.l=l.value;if(t)st
 app.addEventListener('submit',e=>{e.preventDefault();
   if(e.target.id==='login'){doLogin($('#em').value.trim(),$('#pw').value);return}if(e.target.id==='ans'){const v=$('#answer').value.trim();if(!v){const h=$('#hint');if(h)h.textContent='Erst eine Bedeutung sagen oder tippen – oder „Weiß ich nicht“.';focusAnswer();return}answer(v)}});
 app.addEventListener('input',e=>{
+  const bk=e.target.dataset&&e.target.dataset.b;
+  if(bk&&st.edit){st.edit.settings[bk]=e.target.checked;setDirty();return}
   const k=e.target.dataset&&e.target.dataset.k;
   if(k&&st.edit){st.edit.settings[k]=+e.target.value;const o=$('#o-'+k);if(o)o.textContent=e.target.value+e.target.dataset.u;setDirty()}
 });
@@ -557,22 +602,31 @@ app.addEventListener('input',e=>{
 /* ---------- speech: Safari's built-in recognition, else keyboard dictation ---------- */
 function makeDict(){
   const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR)return null;
-  let rec=null,on=false;const L={f:[],p:[],s:[]};
+  let rec=null,on=false,busy=false;const L={f:[],p:[],s:[]};
+  const idle=()=>{on=false;busy=false;L.s.forEach(f=>f({state:'idle'}))};
+  function kill(){const r=rec;rec=null;if(r){r.onstart=r.onresult=r.onerror=r.onend=null;try{r.abort()}catch(e){}}}
   return{
-    active:()=>on,
-    start(){return new Promise((res,rej)=>{try{
-      rec=new SR();rec.lang='de-DE';rec.interimResults=true;rec.continuous=false;rec.maxAlternatives=1;
-      rec.onstart=()=>{on=true;L.s.forEach(f=>f({state:'listening'}));res()};
-      rec.onresult=e=>{let fin='',part='';for(let i=e.resultIndex;i<e.results.length;i++){const t=e.results[i][0].transcript;if(e.results[i].isFinal)fin+=t;else part+=t}
-        L.p.forEach(f=>f({text:fin?'':part}));if(fin)L.f.forEach(f=>f({text:fin}))};
-      rec.onerror=e=>{if(!on)rej({code:e.error==='not-allowed'||e.error==='service-not-allowed'?'not_granted':'unavailable'})};
-      rec.onend=()=>{on=false;L.s.forEach(f=>f({state:'idle'}))};
-      rec.start();
-    }catch(e){rej({code:'unavailable'})}})},
-    stop(){try{rec&&rec.stop()}catch(e){}return Promise.resolve()},
+    active:()=>on||busy,
+    start(){return new Promise((res,rej)=>{
+      if(busy||on){res();return}
+      kill();busy=true;
+      let done=false;const fail=code=>{if(done)return;done=true;kill();idle();rej({code})};
+      const guard=setTimeout(()=>fail('timeout'),6000);
+      try{
+        const r=rec=new SR();r.lang='de-DE';r.interimResults=true;r.continuous=false;r.maxAlternatives=1;
+        r.onstart=()=>{if(rec!==r)return;clearTimeout(guard);done=true;busy=false;on=true;L.s.forEach(f=>f({state:'listening'}));res()};
+        r.onresult=e=>{if(rec!==r)return;let fin='',part='';for(let i=e.resultIndex;i<e.results.length;i++){const t=e.results[i][0].transcript;if(e.results[i].isFinal)fin+=t;else part+=t}
+          L.p.forEach(f=>f({text:fin?'':part}));if(fin)L.f.forEach(f=>f({text:fin}))};
+        r.onerror=e=>{if(rec!==r)return;clearTimeout(guard);log('mic_event',{error:e.error});if(!done)fail(e.error==='not-allowed'||e.error==='service-not-allowed'?'not_granted':'unavailable');else{kill();idle()}};
+        r.onend=()=>{if(rec!==r)return;clearTimeout(guard);rec=null;if(!done){done=true;rej({code:'ended'})}idle()};
+        r.start();
+      }catch(e){clearTimeout(guard);fail('unavailable')}
+    })},
+    stop(){const r=rec;if(r){try{r.stop()}catch(e){kill();idle()}}else if(busy||on)idle();return Promise.resolve()},
     onFinal:f=>L.f.push(f),onPartial:f=>L.p.push(f),onState:f=>L.s.push(f)
   };
 }
+const micOn=()=>!!dict&&D.settings.mic!==false;
 dict=makeDict();
 if(dict){
   dict.onFinal(({text})=>{const i=$('#answer');if(i){const t=text.trim();i.value=i.value.trim()?i.value.trim()+' '+t:t}});
@@ -610,8 +664,9 @@ async function boot(){
     const kid=p.data.find(x=>x.role==='child');
     subject=role==='child'?me.id:(kid&&kid.user_id);
     await Promise.all([loadData(),loadHistory()]);
-    if(LIVE())flush();
+    if(LIVE()){flush();if(SAVED&&!st.resume&&!st.quiz)st.resume=SAVED}
     st.view='start';render();
+    log('boot',{ua:navigator.userAgent.slice(0,160),standalone:!!(navigator.standalone||(window.matchMedia&&matchMedia('(display-mode: standalone)').matches)),resumable:!!st.resume,mic:!!dict});
   }catch(e){st.loadErr='Laden hat nicht geklappt: '+(e&&e.message||e);st.view='boot';render()}
 }
 async function doLogin(email,pw){
@@ -621,8 +676,8 @@ async function doLogin(email,pw){
   if(error){st.login.err=error.message==='Invalid login credentials'?'E-Mail oder Passwort stimmt nicht.':error.message;render();return}
   boot();
 }
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&me&&(st.view==='start'||st.view==='stats')){loadHistory().then(()=>{if(st.view==='start'||st.view==='stats')render()}).catch(()=>{});if(LIVE())flush()}});
-window.addEventListener('online',()=>{if(LIVE())flush()});
+document.addEventListener('visibilitychange',()=>{log(document.visibilityState==='visible'?'visible':'hidden');if(document.visibilityState==='hidden'&&dict&&dict.active()){try{dict.stop()}catch(e){}}if(document.visibilityState==='visible'&&me&&(st.view==='start'||st.view==='stats')){loadHistory().then(()=>{if(st.view==='start'||st.view==='stats')render()}).catch(()=>{});if(LIVE())flush()}});
+window.addEventListener('online',()=>{if(LIVE())flush();flushLog()});
 if(!window.supabase){st.loadErr='Die App konnte nicht geladen werden. Bitte Internetverbindung prüfen.';render()}
 else{sb=window.supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:true,autoRefreshToken:true}});boot()}
 
