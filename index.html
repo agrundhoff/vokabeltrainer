@@ -153,6 +153,8 @@ summary::marker{color:var(--red)}
 .tgl input{width:20px;height:20px;accent-color:var(--red);vertical-align:-4px;margin-right:8px}
 .tgl small{display:block;color:var(--mute);font-size:13px;margin:4px 0 0 30px}
 .resume{border:1.5px solid color-mix(in srgb,var(--red) 35%,transparent)}
+.navrow{margin-top:14px}
+.navrow .btn{flex:1 1 0}
 .link.inl{min-height:0;padding:0;font-size:inherit}
 .empty{color:var(--mute);font-size:15px;background:var(--card);border-radius:16px;padding:14px 16px;margin:8px 0}
 
@@ -326,10 +328,10 @@ function vStart(){
   +(st.resume?'<div class="tablet panel-pad resume"><div class="sch"><span>Abfrage unterbrochen</span></div><p class="note" style="margin:6px 0 12px">'+(st.resume.quiz.round===2?'Wiederholung':'Erstabfrage')+', Vokabel '+(Math.min(st.resume.quiz.i+1,st.resume.quiz.items.length))+' von '+st.resume.quiz.items.length+'. Du kannst genau dort weitermachen.</p><div class="row2" style="margin-top:0"><button class="btn" data-act="resume">Fortsetzen</button><button class="btn ghost" data-act="discard">Verwerfen</button></div></div>':'')
   +'<button class="btn big'+(st.resume?' ghost':'')+'" data-act="start"'+(avail?'':' disabled')+'>'+(st.resume?'Neue Abfrage starten':'Abfrage starten')+'</button>'
   +'<p class="note">'+Math.min(S.count,avail)+' Vokabeln · Ziel '+S.threshold+' % bei der Erstabfrage, '+thr2Of(S)+' % nach der Wiederholung'+(avail&&avail<S.count?' · in den gewählten Lektionen gibt es nur '+avail+' Vokabeln':'')+'</p>'
+  +((runs.length||canEdit)?'<div class="row2 navrow">'+(runs.length?'<button class="btn ghost" data-act="stats">Auswertung</button>':'')+(canEdit?'<button class="btn ghost" data-act="parent">Elternbereich</button>':'')+'</div>':'')
   +(D.vocab.some(v=>v.s)?'<div class="sample">Das sind noch <b>Beispielvokabeln</b>. Im Elternbereich lassen sich die Vokabeln aus Campus 1 per Foto der Buchseite oder als Text eintragen.</div>':'')
   +'<h2>'+(role==='parent'?esc(D.name)+'s Abfragen':'Bisherige Abfragen')+'</h2>'
   +(runs.length?'<ul class="hist">'+runs.map(r=>{const s=score(r),t=stamp(r.t),k=r.items.some(x=>x.ovr)||(r.items2||[]).some(x=>x.ovr);return'<li><span class="when">'+t.day+', '+t.time+'<small>'+(s.has2?s.n+' Vokabeln · '+s.pct+' % bei Erstabfrage (Ziel '+r.thr+' %) · '+s.pct2+' % nach Wiederholung (Ziel '+r.thr2+' %)':s.c+' von '+s.n+' richtig · '+s.pct+' % · Ziel '+r.thr+' %')+(k?' · nachträglich korrigiert':'')+'</small></span><span class="badge '+(s.pass?'y">bestanden':'n">nicht bestanden')+'</span></li>'}).join('')+'</ul>':'<p class="empty">Noch keine Abfrage.</p>')
-  +'<div class="row2">'+(runs.length?'<button class="btn ghost" data-act="stats">Auswertung</button>':'')+(canEdit?'<button class="btn ghost" data-act="parent">Elternbereich</button>':'')+'</div>'
   +'<p class="note" id="sync"></p>'
   +'<p class="note">'+(role==='parent'?'Angemeldet als Elternteil. Du siehst Leopolds Ergebnisse; eigene Testabfragen werden nicht gespeichert.':'Angemeldet als '+esc(D.name))+' · <button class="link inl" data-act="logout">Abmelden</button></p>'
   +'</div></main>';
